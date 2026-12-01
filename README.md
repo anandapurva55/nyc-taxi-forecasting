@@ -1,4 +1,4 @@
-# NYC Taxi Demand and Fare Forecasting on AWS: End-to-End MLOps with XGBoost, LightGBM, MLflow, FastAPI, Streamlit, Docker, Amazon SageMaker, ECS Fargate, CloudFront and Terraform
+# NYC Taxi Demand and Fare Forecasting on AWS: End-to-End MLOps with XGBoost and LightGBM, Optuna Tuning, MLflow Registry, SHAP Explainability, FastAPI and Streamlit Serving, Docker on ECS Fargate behind CloudFront, Terraform, GitHub Actions and CodeBuild CI/CD, and Drift and Accuracy Monitoring with SageMaker Processing Jobs and CloudWatch Alarms
 
 [![CI](https://github.com/anandapurva55/nyc-taxi-forecasting/actions/workflows/ci.yml/badge.svg)](https://github.com/anandapurva55/nyc-taxi-forecasting/actions/workflows/ci.yml)
 [![Interactive demo](docs/images/badges/interactive-demo.svg)](https://anandapurva55.github.io/nyc-taxi-forecasting/)
@@ -16,58 +16,77 @@
 ![AWS](docs/images/badges/aws.svg)
 ![GitHub Actions](docs/images/badges/github-actions.svg)
 
-An end-to-end **MLOps** system on AWS, written in **Python**, that forecasts hourly taxi pickups across 254 New York City zones and quotes trip fares, built from 3 million NYC TLC trip records processed with **pandas**, **NumPy** and **PyArrow**.
+## Executive summary
 
-**XGBoost** and **LightGBM** regressors, built on **scikit-learn** and tuned with **Optuna**, forecast pickups per zone and price trips, with a separate booking-time model for quotes made before the trip. Each is benchmarked against simple baselines with bootstrap confidence intervals and versioned in the **MLflow** registry, which saves newly trained models in the safe **skops** format. A **FastAPI** service with **Pydantic** validation and **Prometheus** metrics runs on **Amazon ECS Fargate** behind an **Application Load Balancer** and serves the models over HTTPS through **Amazon CloudFront**, using the model for the next two hours of demand and last week's count after that. Its API key is kept in **AWS Systems Manager Parameter Store**, and each service runs under its own **AWS IAM** role. A **Streamlit** and **Plotly** web app lets people explore forecasts, fares and **SHAP** explanations. **GitHub Actions** and **AWS CodeBuild** test every change and push commit-tagged **Docker** images to **Amazon ECR**; dependencies are locked with **uv**, audited with **pip-audit** and kept current by **Dependabot**; and all 68 AWS resources are defined in **Terraform**. Every prediction flows through **CloudWatch Logs** and **Amazon Data Firehose** into **Amazon S3**, where **Amazon SageMaker Processing** jobs started by **Amazon EventBridge Scheduler** check for drift and score live demand accuracy against actual pickups, raising **CloudWatch** alarms through **Amazon SNS**. Fairness reports are published to a versioned S3 data lake catalogued for **AWS Glue** and **Amazon Athena**, and a **SageMaker Pipelines** definition sets out gated retraining.
+A taxi company has to decide where to send its cabs before riders ask for them, and riders want to know what a trip will cost before they book. Guess wrong and cabs wait empty in one part of the city while riders wait in another, or a quoted fare turns out far from the real one.
 
-![Web app demo](docs/images/dashboard_demo.gif)
+This project predicts both. For each of New York City's 254 taxi zones it forecasts how many pickups to expect in the coming hours, and it quotes the fare of any trip before it starts.
 
-| **0.962** | **0.968** | **14 ms** | **373 ms** | **68** | **187** |
-|:---:|:---:|:---:|:---:|:---:|:---:|
-| Fare model R² | Demand model R² | Median server latency | p95 end-to-end latency over HTTPS | AWS resources in Terraform | Automated tests |
+We trained **machine learning regression models** (gradient-boosted trees, **XGBoost** and **LightGBM**) on 3 million real trips from February 2024, published by the city's Taxi and Limousine Commission. Each trip records where and when it started and ended, its distance, its passengers and its fare. The demand model learns mostly from recent history: how many pickups the same zone had an hour ago, a day ago and a week ago. The fare model learns mostly from the trip's distance, its duration when known, and whether it goes to or from an airport.
 
----
+The system is written in **Python**, serves predictions through a **FastAPI** API and a **Streamlit** web app, and runs in **Docker** on **Amazon Web Services (AWS)**.
 
-## Try it
+**Results**
 
-The [interactive demo](https://anandapurva55.github.io/nyc-taxi-forecasting/) is the real **Streamlit** web app, running in your browser with **stlite**. There is no server behind it. Fare quotes run the two real fare models in your browser, built from the API's own feature code, so you can price any trip; demand forecasts and explanations are responses recorded from the live API by [scripts/build_static_demo.py](scripts/build_static_demo.py). A banner says so on every page. The first visit takes about 20 to 30 seconds while the browser loads Python and LightGBM.
+- **Demand:** one hour ahead, the typical error is about 11 pickups per zone (RMSE 11.36), **28% better** than the best simple rule, which copies the same hour last week.
+- **Fares:** the typical error is **$3.21** when the trip duration is known. Before the trip it is **$3.98**: 8% better than first estimating the duration, and 35% better than the old fixed rule.
+- **An honest finding:** from three hours ahead, last week's pattern predicted demand as well as the model did. So the system uses the model for the next two hours and last week's pattern after that.
+- **Speed:** the server answers in about **14 milliseconds**, and 95% of API requests over HTTPS complete in under **0.4 seconds** end to end.
+- **Reliability and security:** **400 of 400** load-test requests succeeded, requests without the API key or over the rate limit were refused, and the 257 locked dependencies have **0 known vulnerabilities**.
+- **Fairness:** errors are compared across boroughs, times of day and airport trips, and every gap is documented with what was done or what is still open. For example, trips from unknown zones are flagged as low confidence.
 
-1. **Overview.** The service status, the three models loaded and their headline test accuracy.
-2. **Demand forecast.** Pick any zones and up to 72 hours. The first two hours come from the model and later hours from the same hour last week, as on the live API.
-3. **Fare prediction.** Enter any trip and press **Predict fare**. Leave the trip duration empty and the booking-time model answers; enter one and the fare model does. Try pickup zone 264, an unknown zone, to see the low-confidence warning, and read the SHAP breakdown under each quote.
-4. **Explainability.** Pick a zone and an hour to see which inputs pushed the demand forecast up or down.
-5. **Responsible AI.** The subgroup error audit for each model, with the groups too small to compare marked, and the global SHAP summaries.
-6. **Monitoring and KPIs.** Next-hour demand by borough, the busiest zones and the offline drift drill.
+We made three design decisions:
 
-The live system on AWS, with the API, monitoring jobs and alarms, is described below.
+- **Every model has to beat a simple rule,** measured with confidence intervals, and where the rule wins, the rule is served.
+- **Fares are quoted from what a rider actually knows,** with a separate booking-time model instead of guessing the trip's duration.
+- **The models are watched, not just the servers:** drift and live accuracy go to a person through alarms. Nothing retrains or redeploys on its own.
+
+**See it in action:** [interactive demo](https://anandapurva55.github.io/nyc-taxi-forecasting/) (the fare models run in your browser; forecasts are recorded from the real API while it ran on AWS).
 
 ---
 
 ## Contents
 
-1. [Try it](#try-it)
-2. [Results at a glance](#results-at-a-glance)
-3. [Tech stack](#tech-stack)
-4. [Architecture](#architecture)
-5. [Engineering decisions](#engineering-decisions)
-6. [Dataset](#dataset)
-7. [Quick start](#quick-start)
-8. [Data pipeline](#data-pipeline)
-9. [Model training and registry](#model-training-and-registry)
-10. [Evaluation beyond one test score](#evaluation-beyond-one-test-score)
-11. [Real-time API and batch inference](#real-time-api-and-batch-inference)
-12. [CI/CD and infrastructure on AWS](#cicd-and-infrastructure-on-aws)
-13. [Monitoring: drift and live accuracy](#monitoring-drift-and-live-accuracy)
-14. [Responsible AI](#responsible-ai)
-15. [Streamlit web app](#streamlit-web-app)
-16. [Reproducible golden path](#reproducible-golden-path)
-17. [Issues found and fixed](#issues-found-and-fixed)
-18. [Security](#security)
-19. [Cost](#cost)
-20. [What I would build next](#what-i-would-build-next)
-21. [Limitations](#limitations)
-22. [Repository layout](#repository-layout)
-23. [License](#license)
+| Section | What it covers |
+|---|---|
+| [Try it](#try-it) | An interactive demo of the web app in your browser |
+| [Results at a glance](#results-at-a-glance) | Test accuracy with confidence intervals, and the headline measurements |
+| [Tech stack](#tech-stack) | Every tool and AWS service, by area |
+| [Architecture](#architecture) | The serving, release and evidence paths on AWS |
+| [Engineering decisions](#engineering-decisions) | Each design choice and the reasoning behind it |
+| [Dataset](#dataset) | The NYC TLC trip records and what one row means |
+| [Quick start](#quick-start) | Run the whole project with one command |
+| [Data pipeline](#data-pipeline) | Ingestion, cleaning, features and time-based splits |
+| [Model training and registry](#model-training-and-registry) | Tuning, model selection, final training and the MLflow registry |
+| [Evaluation beyond one test score](#evaluation-beyond-one-test-score) | Baselines, multi-hour backtests and booking-time fares |
+| [Real-time API and batch inference](#real-time-api-and-batch-inference) | Endpoints, forecast routing, examples and latency |
+| [CI/CD and infrastructure on AWS](#cicd-and-infrastructure-on-aws) | Terraform, the release pipeline, deployment steps and evidence |
+| [Monitoring: drift and live accuracy](#monitoring-drift-and-live-accuracy) | Prediction capture, drift checks, live accuracy and alarms |
+| [Responsible AI](#responsible-ai) | SHAP explanations and the subgroup error audit |
+| [Streamlit web app](#streamlit-web-app) | How the web app runs on AWS, and how the interactive demo is built |
+| [Reproducible golden path](#reproducible-golden-path) | Thirteen stages from an empty copy to trained, served and audited models |
+| [Issues found and fixed](#issues-found-and-fixed) | Real problems, their causes and their fixes |
+| [Security](#security) | HTTPS, the API key, rate limiting, supply chain and least privilege |
+| [Cost](#cost) | What the stack costs to run and how it is shut down |
+| [What I would build next](#what-i-would-build-next) | Planned improvements |
+| [Limitations](#limitations) | Open gaps, stated plainly |
+| [Repository layout](#repository-layout) | Where things live |
+| [License](#license) | MIT |
+
+---
+
+## Try it
+
+The [interactive demo](https://anandapurva55.github.io/nyc-taxi-forecasting/) is the real **Streamlit** web app, running in your browser with **stlite**. There is no server behind it. Fare quotes run the two real fare models in your browser, built from the API's own feature code, so you can price any trip; demand forecasts and explanations are responses recorded from the real API by [scripts/build_static_demo.py](scripts/build_static_demo.py). A banner says so on every page. The first visit takes about 20 to 30 seconds while the browser loads Python and LightGBM.
+
+1. **Overview.** The service status, the three models loaded and their headline test accuracy.
+2. **Demand forecast.** Pick any zones and up to 72 hours. The first two hours come from the model and later hours from the same hour last week, as the real API does.
+3. **Fare prediction.** Enter any trip and press **Predict fare**. Leave the trip duration empty and the booking-time model answers; enter one and the fare model does. Try pickup zone 264, an unknown zone, to see the low-confidence warning, and read the SHAP breakdown under each quote.
+4. **Explainability.** Pick a zone and an hour to see which inputs pushed the demand forecast up or down.
+5. **Responsible AI.** The subgroup error audit for each model, with the groups too small to compare marked, and the global SHAP summaries.
+6. **Monitoring and KPIs.** Next-hour demand by borough, the busiest zones and the offline drift drill.
+
+![Web app demo](docs/images/dashboard_demo.gif)
 
 ---
 
@@ -87,7 +106,7 @@ Models are tuned on a holdout cut from the end of the training period, selected 
 | Multi-hour demand | Over 57 forecast origins, the model wins 1 hour ahead (10.35 against 13.39); from 3 hours ahead the same hour last week is as good or better, so the API switches to it. The served forecast scores 13.81 against 14.77 for the model alone |
 | Backtests | Both models beat their baseline in all 3 rolling folds: demand 11.65 ± 3.14 against 13.35, fare $3.49 ± 0.11 against $4.80 |
 | Quality gate | Ruff clean, 187 tests passing, 92% line coverage, run by GitHub Actions and CodeBuild |
-| Supply chain | 257 locked packages, hash-checked by uv, 0 known vulnerabilities (a pip-audit scan of `uv.lock` blocks the build otherwise); Dependabot opens weekly update pull requests |
+| Supply chain | 257 locked packages, hash-checked by uv, 0 known vulnerabilities (a pip-audit scan of `uv.lock` blocks the build otherwise) |
 | Infrastructure | 68 AWS resources from Terraform; API and web app ran 1 of 1 tasks behind CloudFront |
 | Checks on AWS | 10 of 10 smoke checks and 400 of 400 load-test requests passed over HTTPS; plain HTTP is refused and the load balancers cannot be reached directly; requests without the API key returned 401; a caller rotating a fake `X-Forwarded-For` on every request was still cut off at the rate limit |
 | Latency | 14 ms median server time; p95 373 ms (fare) and 349 ms (demand) end to end over HTTPS |
@@ -146,13 +165,13 @@ All diagrams are generated from code in [docs/diagrams/generate.py](docs/diagram
 
 ## Engineering decisions
 
-**Beat a simple rule before claiming skill.** Every model is scored next to the naive rule a planner would use without it: the same hour last week for demand, a linear fit on distance for fares. A low RMSE on its own says nothing about whether the model is worth running.
+**Beat a simple rule before claiming skill.** Every model is scored next to the naive rule a planner would use without it: the same hour last week for demand, a linear fit on distance and duration for fares. A low RMSE on its own says nothing about whether the model is worth running.
 
-**Serve the model only where it wins.** The API forecasts up to 24 hours ahead by feeding each predicted hour back in as the next hour's input. A 57-origin backtest showed those errors compound: the model is clearly better 1 hour ahead, but from 3 hours ahead the count at the same hour last week is as good or better. The API therefore uses the model for the next 2 hours and the weekly rule after that, and every forecast point reports which `method` produced it.
+**Serve the model only where it wins.** The API forecasts up to a week ahead (24 hours by default), and the model reaches past the next hour by feeding each predicted hour back in as the next hour's input. A 57-origin backtest showed those errors compound: the model is clearly better 1 hour ahead, but from 3 hours ahead the count at the same hour last week is as good or better. The API therefore uses the model for the next 2 hours and the weekly rule after that, and every forecast point reports which `method` produced it.
 
 **Train for the inputs the caller really has.** The fare model uses the trip duration, which only exists after the trip. Quoting a fare before the trip by guessing the duration cost accuracy: $6.14 RMSE with a fixed 3 minutes per mile, $4.35 with a learned estimate. A separate booking-time model trained without the duration scores $3.98, and the API picks the model that matches the request.
 
-**Tune, select and test on separate data.** **Optuna** tunes each candidate on the last 15% of the training period, so the validation set is used only to choose between **XGBoost** and **LightGBM**. A paired bootstrap interval on the validation difference records whether the choice is clear: it is for both fare models, and it is not for demand, where the two candidates are within 0.04 RMSE (interval −0.29 to 0.19). The winner is then refit on training and validation data and scored once on test.
+**Tune, select and test on separate data.** **Optuna** tunes each candidate on the last 15% of the training period, so the validation set is used only to choose between **XGBoost** and **LightGBM**. A paired bootstrap interval on the validation difference records whether the choice is clear: it is for both fare models, and it is not for demand, where the two candidates are within 0.04 RMSE (interval −0.29 to 0.19); the selection rule is fixed before training, so the tie is recorded rather than resolved by looking at test results. The winner is then refit on training and validation data and scored once on test.
 
 **Split by time, not at random.** Demand features include lags of 1 hour to 1 week. A random split would let the model learn from hours that come after the ones it is tested on. Training uses the first 80% of February, validation the next 10% and test the final 10%.
 
@@ -164,9 +183,9 @@ All diagrams are generated from code in [docs/diagrams/generate.py](docs/diagram
 
 **Compare subgroups on relative error.** Raw RMSE grows with volume, so busy Manhattan always looked "worst". The audit compares groups on WAPE (total absolute error over total actual) and leaves out groups with almost no volume, where WAPE is unstable.
 
-**Make drift alarms honest about sample size.** Two drift checks raised false alarms on real traffic. Hour and day of week depend on when traffic was captured, so a three-day window always looked shifted; they are now compared with the hours inside the capture window. Category PSI is biased upward on small samples: in 20 random 500-trip samples with no drift, it crossed 0.2 six times. A category feature now drifts only when the change is both large (PSI) and statistically significant (chi-square, Bonferroni-corrected), which brought false alarms to 0 in 40 trials while still catching a 10% shift.
+**Make drift alarms honest about sample size.** Two drift checks raised false alarms on real traffic: a three-day capture window made hour and day of week look shifted, and category PSI is inflated on small samples. Hour and day of week are now compared with the training hours inside the capture window, and a category feature drifts only when the change is both large (PSI) and statistically significant (chi-square, Bonferroni-corrected). The measurements are in [Issues found and fixed](#issues-found-and-fixed).
 
-**Lock dependencies and audit every build.** A scan of the original pinned packages found 191 known vulnerabilities, including 81 in MLflow. **uv** now resolves every dependency group into one hash-checked lockfile, CI fails if the lockfile is stale or any locked package has a known vulnerability, and Dependabot proposes updates weekly. The upgrade to MLflow 3 kept every registered model: all three return identical predictions on 5,000 test rows each.
+**Lock dependencies and audit every build.** **uv** resolves every dependency group into one hash-checked lockfile, and CI fails if the lockfile is stale or any locked package has a known vulnerability, so an unaudited package cannot reach a release.
 
 **Treat an alarm as the start of an investigation.** Alarms email a person. Nothing retrains or redeploys automatically, because a new model must pass the same evaluation and quality gate as the current one before it ships.
 
@@ -293,8 +312,6 @@ Runs **Optuna** hyperparameter search for **XGBoost** and **LightGBM** on each o
 | Booking-time fare | LightGBM | 3.974 | **4.456** | clear winner (−0.28, interval −0.40 to −0.19) | 3.977 (3.754 to 4.187) | `taxi-fare-booking` v1 |
 | Booking-time fare | XGBoost | 4.181 | 4.739 | | | |
 
-The demand candidates are statistically tied on validation. XGBoost is registered because the rule is fixed before training, and the tie is recorded in MLflow rather than resolved by looking at test results.
-
 ---
 
 ## Evaluation beyond one test score
@@ -335,7 +352,7 @@ Two other approaches were tested on the same week and dropped: a direct model th
 | Fare model, actual duration (known only after the trip) | $3.21 ($3.00 to $3.43) | 0.962 |
 | **Booking-time model, no duration** | **$3.98 ($3.75 to $4.19)** | **0.942** |
 | Fare model, duration from a learned lookup by hour and distance | $4.35 ($4.12 to $4.55) | 0.931 |
-| Fare model, duration fixed at 3 minutes per mile | $6.14 ($5.90 to $6.35) | 0.861 |
+| Fare model, duration fixed at 3 minutes per mile | $6.14 ($5.90 to $6.35) | 0.863 |
 
 **Rolling-origin backtest.** The winning configuration is refitted at three cut-offs and scored on the following 3 days:
 
@@ -420,6 +437,8 @@ The batch run wrote **762 forecasts (254 zones x 3 hours)** to `predictions.db`:
 | Fare prediction | 0 | 290 ms | 373 ms | 500 ms, met |
 | Demand prediction | 0 | 261 ms | 349 ms | 500 ms, met |
 | Web app | 0 | 276 ms | 673 ms | 3,000 ms, met |
+
+The same run also sent 100 requests to `/health`, all answered: 400 of 400 in total.
 
 More request examples are in [docs/API_EXAMPLES.md](docs/API_EXAMPLES.md).
 
@@ -742,16 +761,9 @@ The evidence script publishes the subgroup reports, **SHAP** summaries and model
 
 ## Streamlit web app
 
-A **Streamlit** application running as its own **ECS** **Fargate** service behind its own load balancer and CloudFront distribution, served over HTTPS. It calls the live API with the API key for predictions, forecasts and **SHAP** explanations, and renders the model cards, subgroup reports and drift reports with **Plotly**.
+A **Streamlit** application running as its own **ECS** **Fargate** service behind its own load balancer and CloudFront distribution, served over HTTPS. It reads the API key from Parameter Store and calls the API with it for predictions, forecasts and **SHAP** explanations, and renders the model cards, subgroup reports and drift reports with **Plotly**.
 
-| Page | Shows |
-|---|---|
-| Overview | Live API health and headline model quality |
-| Demand forecast | Multi-hour forecast for selected zones, charted by hour and totalled by zone |
-| Fare prediction | Live fare quote with the model that answered and its SHAP breakdown |
-| Explainability | SHAP contributions for a single demand prediction |
-| Responsible AI | Subgroup error tables and global SHAP plots for each of the three models |
-| Monitoring and KPIs | Next-hour demand by borough, top zones and the offline drift drill with PSI, KS and flags |
+The six pages are described in [Try it](#try-it).
 
 **Commands**
 
@@ -760,9 +772,7 @@ uv sync --frozen --group dashboard
 API_BASE_URL=http://127.0.0.1:8000 .venv/bin/python -m streamlit run dashboard/app.py --server.port 8501
 ```
 
-On AWS the web app runs as its own **ECS** service behind its own load balancer and CloudFront, reads the API key from Parameter Store and calls the API over HTTPS.
-
-The [interactive demo](https://anandapurva55.github.io/nyc-taxi-forecasting/) runs the same code in the browser with **stlite**. In demo mode the two fare models run in the browser, exported as LightGBM model files and fed by the API's own feature code; the build fails unless they reproduce the API's recorded fares exactly. Everything else is answered from a recording of the real API, and every page shows a banner saying so. To record it again after a change, run the command below and push; [.github/workflows/pages.yml](.github/workflows/pages.yml) publishes it.
+The [interactive demo](#try-it) runs the same code in the browser with **stlite**. Its fare models are exported as LightGBM model files, and the build fails unless they reproduce the API's recorded fares exactly. To record it again after a change, run the command below and push; [.github/workflows/pages.yml](.github/workflows/pages.yml) publishes it.
 
 ```bash
 .venv/bin/python -m scripts.build_static_demo
@@ -869,7 +879,7 @@ While running, the stack costs about **$4.50 per day**: two load balancers, the 
 1. **Training on several months**, so the demand model sees enough weeks to beat the weekly pattern further ahead, and a direct multi-hour model trained on that history.
 2. **A custom domain** with an AWS Certificate Manager certificate on CloudFront, and **AWS WAF** rate rules at the edge, so the limit holds across several API tasks.
 3. **Blue-green deployments** through CodeDeploy, with automatic rollback to the previous commit-tagged image.
-4. **Gated automatic retraining** on each new month of data: retrain, compare against the live model on the same evaluation, and promote only if it wins.
+4. **Gated automatic retraining** on each new month of data: retrain, compare against the live model on the same evaluation, and promote only if it wins. A SageMaker pipeline for this is defined in `retraining/`, but its quality gate does not yet check the booking-time fare model, and it has not been run on AWS.
 5. **Rotating API keys** per client, with usage tracked per key.
 
 ---
@@ -901,13 +911,16 @@ While running, the stack costs about **$4.50 per day**: two load balancers, the 
 | `dashboard/` | Streamlit web app |
 | `demo/` | Interactive demo for GitHub Pages: the page, the recording of the real API, the exported fare models and the reports it shows |
 | `docker/` | API, web app and monitoring Dockerfiles, Compose file |
+| `config/` | Pipeline, training and serving settings, and the test baseline the live accuracy job compares against |
 | `infra/terraform/` | All AWS infrastructure |
+| `buildspec.yml`, `buildspec-dashboard.yml` | CodeBuild release steps for the API and the web app |
 | `pyproject.toml`, `uv.lock` | Dependency groups (runtime, dev, dashboard, monitoring, aws) and the hash-checked lockfile |
 | `.github/` | GitHub Actions quality gate and weekly real-data check, Dependabot configuration |
-| `retraining/` | SageMaker pipeline definition for gated retraining |
+| `retraining/` | SageMaker pipeline definition for gated retraining (not yet run on AWS) |
 | `tests/` | 182 unit and integration tests on synthetic data and 5 checks on the real data |
 | `notebooks/` | Data exploration notebook |
 | `docs/` | Diagrams, API examples, data statement, model cards |
+| `LICENSE`, `SECURITY.md` | MIT license and how to report a vulnerability |
 
 ---
 
