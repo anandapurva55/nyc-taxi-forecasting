@@ -1,4 +1,4 @@
-# NYC Taxi Demand and Fare Forecasting on AWS: End-to-End MLOps with XGBoost and LightGBM, Optuna Tuning, MLflow Registry, SHAP Explainability, FastAPI and Streamlit Serving, Docker on ECS Fargate behind CloudFront, Terraform, GitHub Actions and CodeBuild CI/CD, and Drift and Accuracy Monitoring with SageMaker Processing Jobs and CloudWatch Alarms
+# NYC Taxi Demand and Fare Forecasting on AWS: End-to-End MLOps with XGBoost, LightGBM, MLflow, SHAP, FastAPI, Streamlit, Docker, ECS Fargate, Terraform, CI/CD and Drift Monitoring
 
 [![CI](https://github.com/anandapurva55/nyc-taxi-forecasting/actions/workflows/ci.yml/badge.svg)](https://github.com/anandapurva55/nyc-taxi-forecasting/actions/workflows/ci.yml)
 [![Interactive demo](docs/images/badges/interactive-demo.svg)](https://anandapurva55.github.io/nyc-taxi-forecasting/)
