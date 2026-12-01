@@ -37,9 +37,9 @@ The system is written in **Python**, serves predictions through a **FastAPI** AP
 
 We made three design decisions:
 
-- **Every model has to beat a simple rule,** measured with confidence intervals, and where the rule wins, the rule is served.
-- **Fares are quoted from what a rider actually knows,** with a separate booking-time model instead of guessing the trip's duration.
-- **The models are watched, not just the servers:** drift and live accuracy go to a person through alarms. Nothing retrains or redeploys on its own.
+- **Every model has to beat a simple rule,** measured with confidence intervals, and where the rule wins, the rule is served. A low error on its own does not prove a model is worth running.
+- **Fares are quoted from what a rider actually knows,** with a separate booking-time model instead of guessing the trip's duration. The duration is unknown before the trip, and guessing it made quotes less accurate.
+- **The models are watched, not just the servers:** drift and live accuracy go to a person through alarms, because a model can get worse while the servers look healthy. Nothing retrains or redeploys on its own, so every new model must pass the same checks before it ships.
 
 **See it in action:** [interactive demo](https://anandapurva55.github.io/nyc-taxi-forecasting/) (the fare models run in your browser; forecasts are recorded from the real API while it ran on AWS).
 
