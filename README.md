@@ -35,11 +35,12 @@ The system is written in **Python**, serves predictions through a **FastAPI** AP
 - **Reliability and security:** **400 of 400** load-test requests succeeded, requests without the API key or over the rate limit were refused, and the 257 locked dependencies have **0 known vulnerabilities**.
 - **Fairness:** errors are compared across boroughs, times of day and airport trips, and every gap is documented with what was done or what is still open. For example, trips from unknown zones are flagged as low confidence.
 
-We made three design decisions:
+The key design decisions:
 
-- **Every model has to beat a simple rule,** measured with confidence intervals, and where the rule wins, the rule is served. A low error on its own does not prove a model is worth running.
-- **Fares are quoted from what a rider actually knows,** with a separate booking-time model instead of guessing the trip's duration. The duration is unknown before the trip, and guessing it made quotes less accurate.
-- **The models are watched, not just the servers:** drift and live accuracy go to a person through alarms, because a model can get worse while the servers look healthy. Nothing retrains or redeploys on its own, so every new model must pass the same checks before it ships.
+- **Every model must beat a simple rule.** Each model is compared with a simple rule, such as copying last week's count, using confidence intervals. Where the rule does as well, the system uses the rule, because a low error alone does not prove a model is worth running.
+- **Fares are quoted from what a rider knows.** The trip's duration is unknown before the trip, and guessing it made quotes less accurate, so a separate booking-time model quotes fares without it.
+- **The models are watched, not just the servers.** A model can get worse while the servers look healthy, so drift and live accuracy are checked and alarms go to a person. Nothing retrains or redeploys on its own: every new model must pass the same checks before it ships.
+- **Every release can be traced and rolled back.** Each Docker image is tagged with the commit it was built from and carries exact model versions, so going back means redeploying an earlier image.
 
 **See it in action:** [interactive demo](https://anandapurva55.github.io/nyc-taxi-forecasting/) (the fare models run in your browser; forecasts are recorded from the real API while it ran on AWS).
 
