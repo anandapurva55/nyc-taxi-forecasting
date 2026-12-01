@@ -18,7 +18,7 @@
 
 ## Executive summary
 
-A taxi company has to decide where to send its cabs before riders ask for them, and riders want to know what a trip will cost before they book. Guess wrong and cabs wait empty in one part of the city while riders wait in another, or a quoted fare turns out far from the real one.
+A taxi company needs to know where riders will want cabs before they ask, and riders want to know what a trip will cost before they book. If the company guesses wrong, cabs sit empty in one area while riders wait in another, and fare quotes miss the real price.
 
 This project predicts both. For each of New York City's 254 taxi zones it forecasts how many pickups to expect in the coming hours, and it quotes the fare of any trip before it starts.
 
