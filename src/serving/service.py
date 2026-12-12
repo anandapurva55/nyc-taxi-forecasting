@@ -55,7 +55,7 @@ class ModelService:
     # --- Constructors ------------------------------------------------------
     @classmethod
     def from_registry(cls, config: Config | None = None) -> ModelService:
-        """Load both models from the MLflow registry and the demand history."""
+        """Load the registered models from the MLflow registry and the demand history."""
         config = config or get_config()
         demand_model = registry.load_model("demand", config)
         fare_model = registry.load_model("fare", config)

@@ -39,8 +39,9 @@ def has_unknown_zone(pu_location_id: int, do_location_id: int) -> bool:
     return pu_location_id in UNKNOWN_ZONES or do_location_id in UNKNOWN_ZONES
 
 
-# Shown with fares for these trips, which had the largest errors in the subgroup audit.
+# Shown with fares for these trips. In the subgroup audit, trips with an unknown
+# pickup zone had larger fare errors than average, though not the largest.
 UNKNOWN_ZONE_NOTE = (
-    "Pickup or drop-off zone is unknown (264 or 265); these trips have the "
-    "largest fare errors in the subgroup audit."
+    "Pickup or drop-off zone is unknown (264 or 265); trips with an unknown "
+    "pickup zone had larger fare errors than average in the subgroup audit."
 )

@@ -52,4 +52,4 @@ updates:
       interval: weekly
     ignore:
       - dependency-name: "hashicorp/aws"
-        update-types: ["version-update:semver-major"]
+        versions: [">= 6.0.0"]

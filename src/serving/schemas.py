@@ -49,8 +49,8 @@ class FareResponse(BaseModel):
     )
     low_confidence: bool = Field(
         False,
-        description="True when the trip has an unknown pickup or drop-off zone, the "
-        "group with the largest errors in the subgroup audit.",
+        description="True when the trip has an unknown pickup or drop-off zone. Trips with an "
+        "unknown pickup zone had larger fare errors than average in the subgroup audit.",
     )
     notes: list[str] = Field(default_factory=list, description="Reasons behind low_confidence.")
     request_id: str

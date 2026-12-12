@@ -10,16 +10,24 @@ out-of-band resources before budgeting. Actual sizing may differ from defaults.
 
 ## Cost profile
 
-| Component | Driver | Indicative cost |
-|-----------|--------|-----------------|
-| API - ECS Fargate task | 0.25 vCPU / 0.5 GB, 1 task, 24×7 | ~$9–12 / mo |
-| API - Application Load Balancer | 1 ALB, low LCU | ~$16–20 / mo |
-| ECR storage | Last 5 images (lifecycle policy) | < $1 / mo |
-| CloudWatch Logs | 14-day retention | low, usage-based |
-| **API subtotal** | | **~$25–35 / mo** |
-| Dashboard (opt-in) | 0.5 vCPU / 1 GB Fargate + its own ALB | **~$25–35 / mo** |
-| Monitoring (Phase 5) | S3 + Firehose + CloudWatch + scheduled jobs + SNS | storage, delivery, metrics/alarms, and job usage |
-| CI/CD (CodeBuild) | Per build-minute | pay-per-use |
+These are the sizes deployed and tested on AWS, running 24 hours a day. The
+daily figures are calculated from AWS on-demand list prices for us-east-1
+(December 2026), not taken from a bill.
+
+| Component | Size | Estimated cost per day |
+|-----------|------|------------------------|
+| Two Application Load Balancers | $0.0225 per hour each, before usage charges | $1.08 |
+| API Fargate task | 1 vCPU, 2 GB | $1.18 |
+| Dashboard Fargate task | 0.5 vCPU, 1 GB | $0.59 |
+| Public IPv4 addresses | 14: six per load balancer (one per default subnet) and one per task, at $0.005 per hour each | $1.68 |
+| **Total** | | **about $4.50 per day, or $136 for 30 days** |
+
+Load balancer usage, CloudFront, CloudWatch, Firehose, S3 and ECR storage are
+billed by use and add little at demo traffic. CodeBuild and SageMaker Processing
+are billed only while a build or job runs.
+
+The Terraform default for the API task is smaller (0.25 vCPU, 0.5 GB), which
+costs about $0.30 per day instead of $1.18. That size was not load tested.
 
 This distribution defaults `enable_monitoring=false`; dashboard, CI/CD, data lake,
 and Athena flags also default to `false`. To plan a new API-only deployment, explicitly
@@ -37,7 +45,7 @@ schedules and jobs deliberately, and verify teardown and billing afterward.
 
 ### Compute (Fargate)
 - **Right-sizing.** The API defaults to the smallest Fargate size
-  (256 CPU / 512 MB); the dashboard uses 512/1024 because Streamlit is heavier.
+  (256 CPU / 512 MB) and was deployed at 1024/2048; the dashboard uses 512/1024.
   Sizes are Terraform variables (`task_cpu`/`task_memory`,
   `dashboard_task_cpu`/`dashboard_task_memory`) so they can be tuned to observed
   utilisation.
@@ -70,7 +78,7 @@ schedules and jobs deliberately, and verify teardown and billing afterward.
   all-zone forecast per request (see roadmap).
 
 ### Storage
-- **ECR lifecycle policy** keeps only the last 5 images per repo.
+- **ECR lifecycle policy** keeps only the last 20 images per repo.
 - **Log retention** capped at 14 days on the API/dashboard log groups.
 - **Capture/drift data** in S3 expires after `capture_retention_days` (default
   90) via a lifecycle rule.

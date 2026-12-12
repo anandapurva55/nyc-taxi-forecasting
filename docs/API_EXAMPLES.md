@@ -74,8 +74,8 @@ bill, and `model` names the registered model that answered:
 - With `trip_duration_min`, the fare model `taxi-fare-predictor` answers.
 
 `low_confidence` is `true`, with a reason in `notes`, when the pickup or
-drop-off zone is unknown (zones 264 and 265), the group with the largest errors
-in the subgroup audit. SHAP contributions show how the model combined the
+drop-off zone is unknown (zones 264 and 265). In the subgroup audit, trips with an
+unknown pickup zone had larger fare errors than average. SHAP contributions show how the model combined the
 inputs. They do not describe cause and effect.
 
 ## Multi-hour demand forecast

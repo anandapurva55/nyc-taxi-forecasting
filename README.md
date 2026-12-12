@@ -31,8 +31,8 @@ The system is written in **Python**, serves predictions through a **FastAPI** AP
 - **Demand:** one hour ahead, the typical error is about 11 pickups per zone (RMSE 11.36), **28% better** than the best simple rule, which copies the same hour last week.
 - **Fares:** the typical error is **$3.21** when the trip duration is known. Before the trip it is **$3.98**: 8% better than first estimating the duration, and 35% better than the old fixed rule.
 - **An honest finding:** from three hours ahead, last week's pattern predicted demand as well as the model did. So the system uses the model for the next two hours and last week's pattern after that.
-- **Speed:** the server answers in about **14 milliseconds**, and 95% of API requests over HTTPS complete in under **0.4 seconds** end to end.
-- **Reliability and security:** **400 of 400** load-test requests succeeded, requests without the API key or over the rate limit were refused, and the 257 locked dependencies have **0 known vulnerabilities**.
+- **Speed:** the server answers in about **14 milliseconds**, and 95% of fare and demand predictions over HTTPS complete in under **0.4 seconds** end to end.
+- **Reliability and security:** **400 of 400** load-test requests succeeded, requests without the API key or over the rate limit were refused, and the 257 locked dependencies had **0 known vulnerabilities** at the last scan (December 2026).
 - **Fairness:** errors are compared across boroughs, times of day and airport trips, and every gap is documented with what was done or what is still open. For example, trips from unknown zones are flagged as low confidence.
 
 The key design decisions:
@@ -42,7 +42,7 @@ The key design decisions:
 - **The models are watched, not just the servers.** A model can get worse while the servers look healthy, so drift and live accuracy are checked and alarms go to a person. Nothing retrains or redeploys on its own: every new model must pass the same checks before it ships.
 - **Every release can be traced and rolled back.** Each Docker image is tagged with the commit it was built from and carries exact model versions, so going back means redeploying an earlier image.
 
-**See it in action:** [interactive demo](https://anandapurva55.github.io/nyc-taxi-forecasting/) (the fare models run in your browser; forecasts are recorded from the real API while it ran on AWS).
+**See it in action:** [interactive demo](https://anandapurva55.github.io/nyc-taxi-forecasting/) (the fare models run in your browser; forecasts are recorded from the real API code and models).
 
 ---
 
@@ -107,7 +107,7 @@ Models are tuned on a holdout cut from the end of the training period, selected 
 | Multi-hour demand | Over 57 forecast origins, the model wins 1 hour ahead (10.35 against 13.39); from 3 hours ahead the same hour last week is as good or better, so the API switches to it. The served forecast scores 13.81 against 14.77 for the model alone |
 | Backtests | Both models beat their baseline in all 3 rolling folds: demand 11.65 ± 3.14 against 13.35, fare $3.49 ± 0.11 against $4.80 |
 | Quality gate | Ruff clean, 187 tests passing, 92% line coverage, run by GitHub Actions and CodeBuild |
-| Supply chain | 257 locked packages, hash-checked by uv, 0 known vulnerabilities (a pip-audit scan of `uv.lock` blocks the build otherwise) |
+| Supply chain | 257 locked packages, hash-checked by uv, 0 known vulnerabilities at the last scan in December 2026 (a pip-audit scan of `uv.lock` blocks the build otherwise) |
 | Infrastructure | 68 AWS resources from Terraform; API and web app ran 1 of 1 tasks behind CloudFront |
 | Checks on AWS | 10 of 10 smoke checks and 400 of 400 load-test requests passed over HTTPS; plain HTTP is refused and the load balancers cannot be reached directly; requests without the API key returned 401; a caller rotating a fake `X-Forwarded-For` on every request was still cut off at the rate limit |
 | Latency | 14 ms median server time; p95 373 ms (fare) and 349 ms (demand) end to end over HTTPS |
@@ -439,7 +439,7 @@ The batch run wrote **762 forecasts (254 zones x 3 hours)** to `predictions.db`:
 | Demand prediction | 0 | 261 ms | 349 ms | 500 ms, met |
 | Web app | 0 | 276 ms | 673 ms | 3,000 ms, met |
 
-The same run also sent 100 requests to `/health`, all answered: 400 of 400 in total.
+The same run also sent 100 requests to `/health`, all answered (p50 270 ms, p95 687 ms, no latency target): 400 of 400 in total.
 
 More request examples are in [docs/API_EXAMPLES.md](docs/API_EXAMPLES.md).
 
