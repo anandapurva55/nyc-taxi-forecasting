@@ -16,10 +16,17 @@ runs and artifacts. SQLite holds metadata; `mlruns/` holds artifact files.
 
 ## Serving
 
-The API loads both registered models and dense demand history into a shared
-service. Typed requests call reusable inference functions. The dashboard uses
-HTTP rather than implementing a second prediction system. Batch forecasting
-recursively extends per-zone history and appends results to SQLite.
+The API loads three registered models (demand, fare and booking-time fare) and
+the dense demand history into a shared service. Typed requests call reusable
+inference functions. The dashboard uses HTTP rather than implementing a second
+prediction system.
+
+Fares are answered by the booking-time model when the request has no trip
+duration, and by the fare model when it does. Demand is routed by horizon: the
+model forecasts the first two hours after the stored history, feeding each
+forecast back in as the next hour's lag, and later hours use the count at the
+same hour one week earlier. Batch forecasting follows the same routing and
+appends its results to SQLite.
 
 ```mermaid
 flowchart LR
@@ -40,15 +47,18 @@ flowchart LR
 
 The API emits prediction capture events; managed monitoring can transport and
 analyze them when cloud infrastructure is explicitly configured. The local
-drift generator uses controlled samples instead. PSI drives feature flags;
-KS supplies additional distribution context. Input drift alone is not accuracy
-loss, and performance measurement requires correctly matched actual outcomes.
+drift generator uses controlled samples instead. Numeric features are flagged
+on PSI, with the KS test reported for context. Category features, hour and day
+of week are flagged only when PSI and a chi-square test agree. Input drift alone
+is not accuracy loss, and performance measurement requires correctly matched
+actual outcomes.
 
 The optional retraining pipeline coordinates training, evaluation, quality gates
 and an explicitly authorized release. Scheduled runs pass deployment permission
 as false. There is no direct drift-alarm-to-retraining trigger in the template.
 
-For AWS, ECR stores images, ECS Fargate runs the API, and the HTTP ALB routes
-traffic. CodeBuild can lint/test, build, push and request an ECS update. Build
-success alone does not prove stability; use separate runtime checks. Local
-operation does not require any of these cloud services.
+For AWS, ECR stores images and ECS Fargate runs the API and the dashboard.
+CloudFront serves both over HTTPS and forwards requests to their load balancers.
+CodeBuild can lint/test, build, push and request an ECS update. Build success
+alone does not prove stability; use separate runtime checks. Local operation
+does not require any of these cloud services.
